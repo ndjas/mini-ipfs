@@ -1,0 +1,45 @@
+x-node: &node
+  build: ./ipfs-node
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+    interval: 3s
+    timeout: 3s
+    retries: 10
+
+services:
+  node1:
+    <<: *node
+    container_name: ipfs-node1
+    environment:
+      IPFS_PEER: http://node2:8000
+    volumes:
+      - node1_data:/data
+    ports:
+      - "8001:8000"
+
+  node2:
+    <<: *node
+    container_name: ipfs-node2
+    environment:
+      IPFS_PEER: http://node1:8000
+    volumes:
+      - node2_data:/data
+    ports:
+      - "8002:8000"
+
+  uploader:
+    build: ./uploader
+    container_name: ipfs-uploader
+    environment:
+      NODE_URL: http://node1:8000
+    ports:
+      - "8080:8000"
+    depends_on:
+      node1:
+        condition: service_healthy
+      node2:
+        condition: service_healthy
+
+volumes:
+  node1_data:
+  node2_data:
