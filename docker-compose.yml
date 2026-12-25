@@ -6,26 +6,80 @@ x-node: &node
     timeout: 3s
     retries: 10
 
+# Пароль только для учебного запуска: порты баз наружу не открыты.
+x-db: &db
+  image: postgres:17-alpine
+  environment:
+    POSTGRES_USER: ipfs
+    POSTGRES_PASSWORD: ipfs
+    POSTGRES_DB: ipfs
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h localhost -U ipfs -d ipfs"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+
 services:
+  db1:
+    <<: *db
+    container_name: ipfs-db1
+    volumes:
+      - pg1_data:/var/lib/postgresql/data
+
   node1:
     <<: *node
     container_name: ipfs-node1
     environment:
+      SELF_URL: http://node1:8000
       IPFS_PEER: http://node2:8000
-    volumes:
-      - node1_data:/data
+      DATABASE_URL: postgresql://ipfs:ipfs@db1:5432/ipfs
     ports:
       - "8001:8000"
+    depends_on:
+      db1:
+        condition: service_healthy
+
+  db2:
+    <<: *db
+    container_name: ipfs-db2
+    volumes:
+      - pg2_data:/var/lib/postgresql/data
 
   node2:
     <<: *node
     container_name: ipfs-node2
     environment:
+      SELF_URL: http://node2:8000
       IPFS_PEER: http://node1:8000
-    volumes:
-      - node2_data:/data
+      DATABASE_URL: postgresql://ipfs:ipfs@db2:5432/ipfs
     ports:
       - "8002:8000"
+    depends_on:
+      db2:
+        condition: service_healthy
+
+  # Новая реплика. Запуск: docker compose --profile extra up -d --wait
+  # Она знает только node1, остальные ноды находит сама.
+  db3:
+    <<: *db
+    container_name: ipfs-db3
+    profiles: ["extra"]
+    volumes:
+      - pg3_data:/var/lib/postgresql/data
+
+  node3:
+    <<: *node
+    container_name: ipfs-node3
+    profiles: ["extra"]
+    environment:
+      SELF_URL: http://node3:8000
+      IPFS_PEER: http://node1:8000
+      DATABASE_URL: postgresql://ipfs:ipfs@db3:5432/ipfs
+    ports:
+      - "8003:8000"
+    depends_on:
+      db3:
+        condition: service_healthy
 
   uploader:
     build: ./uploader
@@ -41,5 +95,6 @@ services:
         condition: service_healthy
 
 volumes:
-  node1_data:
-  node2_data:
+  pg1_data:
+  pg2_data:
+  pg3_data:
